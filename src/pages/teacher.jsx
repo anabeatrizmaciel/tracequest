@@ -241,7 +241,10 @@ export function ExerciseEditor() {
         missing: d.missing ? { feedbackCorrect: '', feedbackWrong: '', ...d.missing } : null,
       });
     }
-    if (!editing && list.data && !form) setForm(emptyForm((list.data.exercises.length || 0) + 1));
+    if (!editing && list.data && !form) {
+      const lastOrder = Math.max(0, ...list.data.exercises.map((ex) => Number(ex.missionOrder) || 0));
+      setForm(emptyForm(lastOrder + 1));
+    }
   }, [editing, loaded.data, list.data, form]);
 
   const state = editing ? loaded : list;
@@ -281,7 +284,7 @@ export function ExerciseEditor() {
               <div className="form-grid">
                 <label>Título<input value={form.title} onChange={(e) => patch({ title: e.target.value })} placeholder="Ex.: Conectando Pontos" /></label>
                 <label>Nível<select value={form.level} onChange={(e) => patch({ level: e.target.value })}><option>Iniciante</option><option>Intermediário</option><option>Avançado</option></select></label>
-                <label>Ordem da missão<input type="number" min="1" value={form.missionOrder} onChange={(e) => patch({ missionOrder: e.target.value })} /></label>
+                <label>Ordem da missão<input type="number" min="1" value={form.missionOrder} onChange={(e) => patch({ missionOrder: e.target.value })} /><small className="ap2-form-hint">Novas missões entram no final por padrão. Alterar a ordem pode mudar o desbloqueio da trilha.</small></label>
                 <label>XP da missão<input type="number" min="0" step="10" value={form.xp} onChange={(e) => patch({ xp: e.target.value })} /></label>
                 <label className="full">Resumo curto (aparece na lista de missões)<input value={form.subtitle} onChange={(e) => patch({ subtitle: e.target.value })} placeholder="Ex.: Relacione requisitos, cobertura e evidências" /></label>
                 <label className="full">Descrição<textarea value={form.description} onChange={(e) => patch({ description: e.target.value })} placeholder="Explique o objetivo da atividade." /></label>
@@ -379,7 +382,7 @@ export function ResultsPage() {
             {r.students.map((s) => (
               <div className="table-row" key={s.id}>
                 <span><b>{s.name}</b></span><span>{s.score}</span><span>{s.correct}</span><span>{formatMinutes(s.minutes)}</span><span>{s.difficulty}</span>
-                <button onClick={() => navigate(`/professor/resultados/${s.id}`)}>Detalhes</button>
+                <button onClick={() => navigate(`/professor/resultados/${s.id}${selected ? `?exercise=${encodeURIComponent(selected)}` : ''}`)}>Detalhes</button>
               </div>
             ))}
             {!r.students.length && <p className="muted pad">Nenhum estudante respondeu a este exercício ainda.</p>}
@@ -392,13 +395,16 @@ export function ResultsPage() {
 
 export function IndividualResultPage() {
   const { studentId } = useParams();
+  const [params] = useSearchParams();
+  const selected = params.get('exercise') || '';
+  const resultsUrl = `/professor/resultados${selected ? `?exercise=${encodeURIComponent(selected)}` : ''}`;
   const state = useApi(`teacher/students/${studentId}`);
   const [showAnswers, setShowAnswers] = useState(false);
   return (
     <Shell role="teacher">
       <Async state={state}>{(s) => (
         <>
-          <section className="page-heading"><div><span className="eyebrow">RESULTADO INDIVIDUAL</span><h1>Resultados de {s.name}</h1><p>Resumo do desempenho e das dificuldades observadas.</p></div><Link className="secondary-button link-button" to="/professor/resultados">← Voltar</Link></section>
+          <section className="page-heading"><div><span className="eyebrow">RESULTADO INDIVIDUAL</span><h1>Resultados de {s.name}</h1><p>Resumo do desempenho e das dificuldades observadas em todos os exercícios. O filtro anterior será mantido ao voltar.</p></div><Link className="secondary-button link-button" to={resultsUrl}>← Voltar</Link></section>
           <section className="stats-grid">
             <StatCard value={s.score} label="Pontuação" tone="pink" />
             <StatCard value={`${s.accuracy}%`} label="Taxa de acerto" tone="mint" />
