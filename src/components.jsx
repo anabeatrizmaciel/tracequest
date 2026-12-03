@@ -2,11 +2,22 @@ import { useState } from 'react';
 import { Link, NavLink, useNavigate, useSearchParams } from 'react-router-dom';
 import { useApi } from './api.js';
 import { useAuth } from './auth.jsx';
+    import traceEstudante from './assets/trace-estudante.png';
+import traceOriginal from './assets/trace-original.png';
+    import traceProfessora from './assets/trace-professora.png';
+
+    export function TraceMascot({ role = 'student', className = '' }) {
+      return (
+        <span className={`trace-art ${className}`} aria-hidden="true">
+          <img src={role === 'teacher' ? traceProfessora : traceEstudante} alt="" draggable={false} />
+        </span>
+      );
+    }
 
 export function Brand({ compact = false }) {
   return (
     <Link to="/" className={`brand ${compact ? 'compact-brand' : ''}`} aria-label="TraceQuest">
-      <span className="brand-bug" aria-hidden="true"><span>⌕</span><i>♥</i></span>
+      <img className="brand-mascot" src={traceOriginal} alt="" aria-hidden="true" draggable={false} />
       <span className="brand-trace">Trace</span><span className="brand-quest">Quest</span>
     </Link>
   );
@@ -87,7 +98,7 @@ function Sidebar({ role }) {
         ))}
       </nav>
       <div className="sidebar-help">
-        <span className="mini-mascot">⌕</span>
+        <TraceMascot role={role} className="mini-mascot" />
         <b>{teacher ? 'Central da professora' : 'Caderno do Trace'}</b>
         <small>{teacher ? 'Acompanhe as pistas da turma.' : 'Cada erro também é uma pista.'}</small>
       </div>

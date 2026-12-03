@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, useApi } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { Async, Banner, Shell, StatCard } from '../components.jsx';
+import { Async, Banner, Shell, StatCard, TraceMascot } from '../components.jsx';
 
 const KIND_TITLE = {
   association: 'conecte os rastros',
@@ -29,7 +29,7 @@ export function StudentHome() {
             </div>
             <div className="hero-map">
               <div className="map-card"><b>Expedição</b><span>Investigação {String(Math.min(h.missionsDone + 1, Math.max(h.missionsTotal, 1))).padStart(2, '0')}</span><small>Rastreabilidade</small></div>
-              <div className="hero-mascot">⌕<span>♥</span></div>
+              <TraceMascot className="hero-mascot" />
               <span className="map-dot d1" /><span className="map-dot d2" /><span className="map-dot d3" />
               <div className="dotted-path">· · · · · · · · · · · ·</div>
             </div>
@@ -421,7 +421,7 @@ export function FeedbackPage() {
               {submittedLinks && (correct || wrong) && <div className="ap2-feedback-links"><h3>Suas conexões</h3><div>{Object.entries(submittedLinks).map(([rf, ct]) => <span key={rf} className={wrong?.includes(rf) ? 'link-to-review' : 'link-accepted'}>{rf} ↔ {ct}{wrong?.includes(rf) ? ' · Revisar' : ' · Correta'}</span>)}</div></div>}
               <div className="feedback-sections">{f.sections.map((s, i) => <article key={s.title}><span>{String(i + 1).padStart(2, '0')}</span><div><h3>{s.title}</h3><p>{s.text}</p></div></article>)}</div>
               <div className="feedback-footer">
-                <div className="trace-tip"><span className="mini-mascot">⌕</span><b>Trace diz:</b><p>{correct ? 'Excelente! Continue seguindo as evidências.' : 'Errar faz parte da investigação: compare as pistas e tente de novo.'}</p></div>
+                <div className="trace-tip"><TraceMascot className="mini-mascot" /><b>Trace diz:</b><p>{correct ? 'Excelente! Continue seguindo as evidências.' : 'Errar faz parte da investigação: compare as pistas e tente de novo.'}</p></div>
                 <button className="primary-button" onClick={go}>{label} →</button>
               </div>
             </section>
@@ -449,7 +449,7 @@ export function MissionComplete() {
       <Async state={state}>{(r) => (
         <section className="complete-card">
           <div className="confetti">✦ · ✧ · ★ · ✦ · ✧</div>
-          <div className="complete-mascot">⌕<span>♥</span></div>
+          <TraceMascot className="complete-mascot" />
           <span className="eyebrow mint-chip">MISSÃO CONCLUÍDA</span>
           <h1>Você desvendou os caminhos!</h1>
           <p>Você concluiu a missão “{r.title}” e resolveu {r.challengesSolved} de {r.challengesTotal} {r.challengesTotal === 1 ? 'desafio' : 'desafios'}. Cada conexão revelou uma nova pista!</p>

@@ -125,3 +125,53 @@
 .ap2-form-hint { color: var(--muted); font-size: 12px; font-weight: 400; }
 @media (max-width: 1100px) { .linked-test { display: block; } .investigation-card { min-height: 104px; height: auto; overflow-wrap: anywhere; } }
 @media (max-width: 700px) { .board-head { height: auto; align-items: flex-start; flex-wrap: wrap; gap: 8px; } .board-head span { width: auto; max-width: 100%; } .cork-board { padding: 16px; } .investigation-card { padding: 12px; } }
+
+/* TraceQuest: mascotes autorais */
+    .trace-art {
+      box-sizing: border-box;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .trace-art img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+    .trace-art.profile-art {
+      width: 112px;
+      height: 112px;
+      padding: 6px;
+      border: 0;
+    }
+    .trace-art.mini-mascot,
+    .trace-art.trace-mascot,
+    .trace-art.hero-mascot,
+    .trace-art.complete-mascot {
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+    }
+    .trace-art.trace-mascot { width: 128px; height: 128px; left: 40%; bottom: 14px; }
+    .trace-art.hero-mascot { width: 200px; height: 200px; bottom: 16px; }
+    .trace-art.complete-mascot { width: 152px; height: 152px; }
+    @media (max-width: 700px) {
+      .trace-art.profile-art { width: 88px; height: 88px; }
+      .trace-art.trace-mascot { width: 98px; height: 98px; }
+    }
+    
+/* TraceQuest: marca original */
+.brand-mascot {
+  display: block;
+  width: 52px;
+  height: 48px;
+  margin-right: 8px;
+  object-fit: contain;
+  flex-shrink: 0;
+  mix-blend-mode: multiply;
+}
+.compact-brand .brand-mascot { width: 44px; height: 42px; }
+@media (max-width: 700px) {
+  .brand-mascot, .compact-brand .brand-mascot { width: 34px; height: 34px; margin-right: 5px; }
+}

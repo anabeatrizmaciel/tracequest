@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
-import { Banner, Brand } from '../components.jsx';
+import { Banner, Brand, TraceMascot } from '../components.jsx';
 
 function DecorativeLandscape() {
   return <div className="landscape"><i /><i /><i /><i /><i /></div>;
@@ -20,14 +20,14 @@ export function ProfileChoice() {
         <p>Entre no ambiente de aprendizagem ou acompanhe a turma pela área da professora.</p>
         <div className="profile-grid">
           <button className="profile-card student-card" onClick={() => navigate('/login/aluno')}>
-            <div className="profile-art mint-art"><span>⌕</span><i>♥</i></div>
+            <TraceMascot className="profile-art mint-art" />
             <span className="profile-label">Sou estudante</span>
             <h2>Quero investigar</h2>
             <p>Resolva missões, conecte requisitos e testes e acompanhe seu progresso.</p>
             <strong>Entrar como estudante →</strong>
           </button>
           <button className="profile-card teacher-card" onClick={() => navigate('/login/professor')}>
-            <div className="profile-art purple-art"><span>⌕</span><i>✓</i></div>
+            <TraceMascot role="teacher" className="profile-art purple-art" />
             <span className="profile-label">Sou professora</span>
             <h2>Quero acompanhar</h2>
             <p>Cadastre exercícios, defina gabaritos e acompanhe os resultados da turma.</p>
@@ -88,7 +88,7 @@ export function LoginPage({ role = 'student' }) {
             <div className="paper paper-a"><b>{teacher ? 'Turma' : 'RF01'}</b><span>{teacher ? 'Resultados' : 'Login do usuário'}</span></div>
             <div className="thread">··········➜</div>
             <div className="paper paper-b"><b>{teacher ? 'Cobertura' : 'CT01'}</b><span>{teacher ? 'Dificuldades' : 'Credenciais válidas'}</span></div>
-            <div className="trace-mascot">⌕<span>{teacher ? '✓' : '♥'}</span></div>
+            <TraceMascot role={role} className="trace-mascot" />
           </div>
         </div>
         <form className="login-card" onSubmit={submit} noValidate>
