@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from . import services
 from .auth import api, error, make_token, serialize_user, student_only, teacher_only
-from .exercises import ValidationFailed, save_exercise, serialize_exercise
+from .exercises import ValidationFailed, save_exercise, serialize_exercise, set_exercise_status
 from .grading import AnswerError, challenge_payload, grade
 from .models import Attempt, Exercise, ExerciseSession, Profile
 
@@ -201,6 +201,7 @@ def student_challenge_feedback(request, exercise_id, order):
         {
             "correct": attempt.correct,
             "feedback": attempt.feedback,
+            "answer": attempt.answer,
             "order": order,
             "total": total,
             "exercise": {"id": exercise.pk, "title": exercise.title},
@@ -285,16 +286,10 @@ def teacher_exercise_status(request, exercise_id):
     if ex is None:
         return error("Exercício não encontrado.", 404)
     publish = bool(request.data.get("publish"))
-    if publish:
-        full = serialize_exercise(ex, full=True)
-        full["publish"] = True
-        try:
-            ex = save_exercise(full, request.user, instance=ex)
-        except ValidationFailed as exc:
-            return error(exc.problems[0], 400, details=exc.problems)
-    else:
-        ex.status = Exercise.DRAFT
-        ex.save(update_fields=["status"])
+    try:
+        ex = set_exercise_status(ex, publish)
+    except ValidationFailed as exc:
+        return error(exc.problems[0], 400, details=exc.problems)
     return JsonResponse(serialize_exercise(ex))
 
 

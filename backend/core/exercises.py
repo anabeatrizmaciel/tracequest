@@ -1,6 +1,7 @@
 """Cadastro de exercícios pela professora: validação, gravação e serialização."""
 
 from django.db import transaction
+from django.db.models import Max
 
 from .grading import COVERAGE_LABEL
 from .models import Challenge, Exercise, ExpectedRelation, Requirement, TestCase
@@ -180,16 +181,60 @@ def validate(data, publish):
     }
 
 
+def _has_history(ex):
+    return ex.attempts.exists() or ex.sessions.exists()
+
+
+def _append_order(requested, exclude=None):
+    # Nenhuma publicação nova pode inserir uma etapa antes das já publicadas.
+    published = Exercise.objects.filter(status=Exercise.PUBLISHED)
+    if exclude is not None:
+        published = published.exclude(pk=exclude)
+    last = published.aggregate(last=Max("mission_order"))["last"] or 0
+    return max(requested, last + 1)
+
+
+@transaction.atomic
+def set_exercise_status(ex, publish):
+    """Altera o estado sem apagar e recriar os artefatos do exercício."""
+    ex = Exercise.objects.select_for_update().get(pk=ex.pk)
+    target = Exercise.PUBLISHED if publish else Exercise.DRAFT
+    if ex.status == target:
+        return ex
+    if publish:
+        clean = validate(serialize_exercise(ex, full=True), True)
+        from .services import snapshot_master_achievement
+        snapshot_master_achievement()
+        ex.mission_order = _append_order(clean["order"], ex.pk)
+    elif _has_history(ex):
+        raise ValidationFailed(["Este exercício possui histórico de estudantes e não pode ser despublicado."])
+    ex.status = target
+    ex.save(update_fields=["status", "mission_order", "updated_at"])
+    return ex
+
+
 @transaction.atomic
 def save_exercise(data, user, instance=None):
     publish = bool(data.get("publish"))
     clean = validate(data, publish)
-    ex = instance or Exercise(created_by=user)
+    ex = Exercise.objects.select_for_update().get(pk=instance.pk) if instance else Exercise(created_by=user)
+    was_published = bool(instance and ex.status == Exercise.PUBLISHED)
+    if instance and _has_history(ex):
+        raise ValidationFailed(["Este exercício possui histórico de estudantes. Crie um novo exercício para modificar o conteúdo."])
+    if publish and not was_published:
+        from .services import snapshot_master_achievement
+        snapshot_master_achievement()
     ex.title = clean["title"]
     ex.level = clean["level"]
     ex.description = clean["description"]
     ex.subtitle = clean["subtitle"]
-    ex.mission_order = clean["order"]
+    if was_published and publish:
+        # Evita deslocar missões que já foram liberadas.
+        pass
+    elif publish:
+        ex.mission_order = _append_order(clean["order"], ex.pk)
+    else:
+        ex.mission_order = clean["order"]
     ex.xp = clean["xp"]
     ex.status = Exercise.PUBLISHED if publish else Exercise.DRAFT
     ex.save()
