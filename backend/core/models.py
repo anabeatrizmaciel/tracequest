@@ -131,3 +131,14 @@ class Attempt(models.Model):
 
     class Meta:
         ordering = ["created_at", "id"]
+
+
+class StudentAchievement(models.Model):
+    """Conquista histórica: não é revogada quando a trilha é ampliada."""
+
+    student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="earned_achievements")
+    achievement = models.CharField(max_length=40)
+    earned_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = [("student", "achievement")]

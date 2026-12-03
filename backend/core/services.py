@@ -9,7 +9,7 @@ from django.db.models import Count
 from django.utils import timezone
 
 from .grading import KIND_DESCRIPTION, KIND_LABEL
-from .models import Attempt, Challenge, Exercise, ExerciseSession, Profile
+from .models import Attempt, Challenge, Exercise, ExerciseSession, Profile, StudentAchievement
 
 User = get_user_model()
 TONES = ["mint", "lavender", "yellow", "pink"]
@@ -49,10 +49,10 @@ def missions_for(student):
         done = bool(session and session.completed_at)
         if done:
             status = "Concluída"
-        elif not previous_done:
-            status = "Bloqueada"
         elif session or ex.pk in attempted:
             status = "Em andamento"
+        elif not previous_done:
+            status = "Bloqueada"
         else:
             status = "Disponível"
         total = len(ex.challenges.all())
@@ -113,10 +113,26 @@ ACHIEVEMENTS = [
 ]
 
 
+def snapshot_master_achievement():
+    """Preserva o marco atual antes que uma nova publicação amplie a trilha."""
+    published = Exercise.objects.filter(status=Exercise.PUBLISHED)
+    total = published.count()
+    if not total:
+        return
+    completed = (ExerciseSession.objects.filter(exercise__in=published, completed_at__isnull=False)
+                 .values("student_id").annotate(n=Count("exercise_id", distinct=True)).filter(n=total))
+    StudentAchievement.objects.bulk_create(
+        [StudentAchievement(student_id=row["student_id"], achievement="master") for row in completed],
+        ignore_conflicts=True,
+    )
+
+
 def achievements_for(student):
     attempts = list(Attempt.objects.filter(student=student))
     completed = ExerciseSession.objects.filter(student=student, completed_at__isnull=False).count()
-    published = Exercise.objects.filter(status=Exercise.PUBLISHED).count()
+    published = Exercise.objects.filter(status=Exercise.PUBLISHED)
+    published_count = published.count()
+    completed_published = ExerciseSession.objects.filter(student=student, exercise__in=published, completed_at__isnull=False).count()
 
     perfect = False
     for ex_id, order in {(a.exercise_id, a.order) for a in attempts if a.kind == Challenge.ASSOCIATION}:
@@ -129,10 +145,15 @@ def achievements_for(student):
         "coverage_detective": any(a.correct and a.kind == Challenge.COVERAGE for a in attempts),
         "evidence_hunter": any(a.correct and a.kind == Challenge.MISSING for a in attempts),
         "streak3": streak_days(student) >= 3,
-        "master": published > 0 and completed >= published,
+        "master": published_count > 0 and completed_published == published_count,
     }
+    StudentAchievement.objects.bulk_create(
+        [StudentAchievement(student=student, achievement=key) for key, value in earned.items() if value],
+        ignore_conflicts=True,
+    )
+    saved = set(StudentAchievement.objects.filter(student=student).values_list("achievement", flat=True))
     return [
-        {"id": key, "title": title, "text": text, "icon": icon, "earned": earned[key]}
+        {"id": key, "title": title, "text": text, "icon": icon, "earned": key in saved}
         for key, title, text, icon in ACHIEVEMENTS
     ]
 
@@ -377,8 +398,10 @@ def student_detail(student):
 
 def student_answers(student):
     rows = Attempt.objects.filter(student=student).select_related("exercise")
-    return [
-        {
+    solved, answers = set(), []
+    for a in rows:
+        key = (a.exercise_id, a.order)
+        answers.append({
             "id": a.pk,
             "exercise": a.exercise.title,
             "order": a.order,
@@ -386,9 +409,11 @@ def student_answers(student):
             "correct": a.correct,
             "summary": a.feedback.get("summary", ""),
             "createdAt": a.created_at.isoformat(),
-        }
-        for a in rows
-    ]
+            "isReview": key in solved,
+        })
+        if a.correct:
+            solved.add(key)
+    return answers
 
 
 def attempts_count_by_exercise():
