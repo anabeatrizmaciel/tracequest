@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, useApi } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { Async, Banner, Shell, StatCard } from '../components.jsx';
@@ -153,7 +153,7 @@ export function MissionDetail() {
               <button className="primary-button" disabled={busy} onClick={() => start(m, nextOrder)}>
                 {nextOrder == null ? 'Ver resultado →' : m.status === 'Em andamento' ? 'Continuar missão →' : 'Iniciar missão →'}
               </button>
-              {nextOrder == null && <button className="secondary-button" style={{ marginLeft: 12 }} onClick={() => navigate(`/aluno/missao/${m.id}/desafio/1`)}>Rever desafios</button>}
+              {nextOrder == null && <button className="secondary-button" style={{ marginLeft: 12 }} onClick={() => navigate(`/aluno/missao/${m.id}/desafio/1?review=1`)}>Rever desafios</button>}
             </div>
             <div className="mission-case-file"><span className="pin">●</span><b>CASO #{String(m.id).padStart(3, '0')}</b><h3>O mistério da cobertura</h3><p>Você recebeu requisitos e evidências de teste. Sua missão é reconstruir a rastreabilidade correta.</p><div className="case-stamp">{m.status === 'Concluída' ? 'CASO RESOLVIDO' : 'EM INVESTIGAÇÃO'}</div></div>
           </section>
@@ -171,8 +171,11 @@ export function MissionDetail() {
 /* ---------------------------------------------------------------- desafios */
 
 function ChallengeHeader({ exercise, order, title, instruction }) {
+  const [params] = useSearchParams();
+  const review = params.get('review') === '1';
   return (
     <div className="challenge-heading">
+      {review && <div className="review-mode" role="status"><b>Modo de revisão</b><span>Pratique novamente sem alterar o XP nem a pontuação original.</span></div>}
       <span>{exercise.title.toUpperCase()} / INVESTIGAÇÃO {String(order).padStart(2, '0')} / {String(exercise.total).padStart(2, '0')}</span>
       <h1>{title}</h1>
       <p>{instruction}</p>
@@ -180,12 +183,13 @@ function ChallengeHeader({ exercise, order, title, instruction }) {
   );
 }
 
-function InvestigationCard({ item, selected, example, onClick, disabled }) {
+function InvestigationCard({ item, selected, example, onClick, disabled, linkedTest }) {
   return (
     <button type="button" disabled={disabled} onClick={onClick} aria-pressed={!!selected} className={`investigation-card ${selected ? 'selected' : ''} ${example ? 'example' : ''}`}>
       <div><b>{item.code}</b><span className="radio">{selected ? '●' : '○'}</span></div>
       <p>{item.text}</p>
       {item.expected && <small className="expected">Esperado: {item.expected}</small>}
+      {linkedTest && <small className="linked-test">Vinculado a {linkedTest}{example ? ' (exemplo)' : ''}</small>}
     </button>
   );
 }
@@ -216,14 +220,19 @@ export function ChallengePage() {
 
 function useSubmit(missionId, order) {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const { user } = useAuth();
+  const reviewQuery = params.get('review') === '1' ? '?review=1' : '';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function submit(answer) {
     setBusy(true);
     setError('');
     try {
-      await api.post(`student/missions/${missionId}/challenges/${order}/submit`, { answer });
-      navigate(`/aluno/missao/${missionId}/desafio/${order}/feedback`);
+      const result = await api.post(`student/missions/${missionId}/challenges/${order}/submit`, { answer });
+      navigate(`/aluno/missao/${missionId}/desafio/${order}/feedback${reviewQuery}`, {
+        state: { submittedAnswer: answer, submittedFeedback: result.feedback, actor: user?.email, missionId: String(missionId), order: String(order) },
+      });
     } catch (e) {
       setError(e.message);
       setBusy(false);
@@ -234,9 +243,27 @@ function useSubmit(missionId, order) {
 
 function AssociationChallenge({ challenge: c, missionId }) {
   const example = c.example;
-  const [links, setLinks] = useState(example ? { [example.rf]: example.ct } : {});
+  const location = useLocation();
+  const { user } = useAuth();
+  const [links, setLinks] = useState(() => {
+    const initial = example ? { [example.rf]: example.ct } : {};
+    const retry = location.state;
+    if (!user?.email || retry?.actor !== user.email || retry?.missionId !== String(missionId) || retry?.order !== String(c.order)) return initial;
+    const validRf = new Set(c.requirements.map((r) => r.code));
+    const validCt = new Set(c.tests.map((t) => t.code));
+    const usedCt = new Set(Object.values(initial));
+    for (const [rf, ct] of Object.entries(retry.preservedLinks || {})) {
+      if (validRf.has(rf) && validCt.has(ct) && !Object.hasOwn(initial, rf) && !usedCt.has(ct)) {
+        initial[rf] = ct;
+        usedCt.add(ct);
+      }
+    }
+    return initial;
+  });
   const [pendingRf, setPendingRf] = useState(null);
-  const [message, setMessage] = useState(example ? `${example.rf} ↔ ${example.ct} é um exemplo. Nas outras fichas, procure o teste que verifica o comportamento pedido.` : 'Escolha um requisito e depois o teste que o verifica.');
+  const [message, setMessage] = useState(() => Object.keys(links).length > (example ? 1 : 0)
+    ? 'As conexões corretas foram mantidas. Revise os requisitos que ainda não têm vínculo.'
+    : example ? `${example.rf} ↔ ${example.ct} é um exemplo. Nas outras fichas, procure o teste que verifica o comportamento pedido.` : 'Escolha um requisito e depois o teste que o verifica.');
   const { submit, busy, error } = useSubmit(missionId, c.order);
   const used = useMemo(() => new Set(Object.values(links)), [links]);
   const total = c.requirements.length;
@@ -268,9 +295,10 @@ function AssociationChallenge({ challenge: c, missionId }) {
       <ChallengeHeader exercise={c.exercise} order={c.order} title={`Desafio ${c.order}: ${KIND_TITLE.association}`} instruction="Relacione cada requisito ao caso de teste que verifica seu comportamento." />
       <div className="cork-board">
         <div className="board-head"><h2>Quem testa o quê?</h2><span>{Object.keys(links).length} de {total} vínculo(s)</span></div>
+        <div className="field-note ap2-instructions"><b>Como conectar as pistas</b><span>1. Clique no requisito. 2. Escolha o caso de teste. Para alterar uma ligação, clique novamente no requisito; para recomeçar, use Limpar.</span><span><b>RF:</b> comportamento que o software deve apresentar. <b>CT:</b> procedimento que verifica se o comportamento acontece como esperado.</span></div>
         <div className="link-grid">
           <div className="cards-column">{c.requirements.map((r) => (
-            <InvestigationCard key={r.code} item={r} example={example?.rf === r.code} selected={pendingRf === r.code || !!links[r.code]} onClick={() => chooseRf(r.code)} />
+            <InvestigationCard key={r.code} item={r} example={example?.rf === r.code} selected={pendingRf === r.code || !!links[r.code]} linkedTest={links[r.code]} disabled={example?.rf === r.code || busy} onClick={() => chooseRf(r.code)} />
           ))}</div>
           <div className="relations-column">{c.requirements.map((r) => (
             <div key={r.code} className={`relation ${links[r.code] ? 'linked' : ''}`}>
@@ -279,7 +307,7 @@ function AssociationChallenge({ challenge: c, missionId }) {
             </div>
           ))}</div>
           <div className="cards-column">{c.tests.map((t) => (
-            <InvestigationCard key={t.code} item={t} example={example?.ct === t.code} selected={used.has(t.code)} disabled={example?.ct === t.code || used.has(t.code) || !pendingRf} onClick={() => chooseTest(t.code)} />
+            <InvestigationCard key={t.code} item={t} example={example?.ct === t.code} selected={used.has(t.code)} disabled={example?.ct === t.code || used.has(t.code) || !pendingRf || busy} onClick={() => chooseTest(t.code)} />
           ))}</div>
         </div>
         <div className="field-note"><b>Caderno de campo</b><span>{message}</span></div>
@@ -288,7 +316,7 @@ function AssociationChallenge({ challenge: c, missionId }) {
       <div className="challenge-actions">
         <span>Dica: conecte comportamentos, não apenas códigos.</span>
         <div>
-          <button className="secondary-button" onClick={reset}>Limpar</button>
+          <button className="secondary-button" disabled={busy} onClick={reset}>Limpar</button>
           <button className="primary-button compact" disabled={busy || !complete} onClick={() => submit({ links })}>{busy ? 'Verificando...' : 'Verificar'}</button>
         </div>
       </div>
@@ -311,10 +339,10 @@ function CoverageChallenge({ challenge: c, missionId }) {
             <span>{choice === o.id ? '●' : '○'}</span><div><b>{o.title}</b><p>{o.text}</p></div>
           </button>
         ))}</div>
-        <div className="field-note"><b>Caderno de campo</b><span>Compare todos os comportamentos do requisito com as evidências existentes.</span></div>
+        <div className="field-note"><b>Caderno de campo</b><span>Compare todos os comportamentos do requisito com as evidências existentes.</span><span><b>Cobertura completa:</b> todos os comportamentos do requisito estão verificados; <b>parcial:</b> apenas parte deles está verificada; <b>sem cobertura:</b> nenhum comportamento foi verificado pelas evidências apresentadas.</span></div>
       </section>
       <Banner>{error}</Banner>
-      <div className="challenge-actions"><span>Escolha a classificação mais adequada.</span><button className="primary-button compact" disabled={!choice || busy} onClick={() => submit({ choice })}>{busy ? 'Verificando...' : 'Verificar resposta'}</button></div>
+      <div className="challenge-actions"><span>Escolha a classificação mais adequada.</span><button className="primary-button compact" disabled={!choice || busy} onClick={() => submit({ choice })}>{busy ? 'Verificando...' : 'Verificar'}</button></div>
     </>
   );
 }
@@ -337,7 +365,7 @@ function MissingChallenge({ challenge: c, missionId }) {
         <div className="field-note"><b>Caderno de campo • complete a investigação</b><span>Revise o requisito e procure pelo comportamento que ainda não foi verificado.</span></div>
       </section>
       <Banner>{error}</Banner>
-      <div className="challenge-actions"><span>Escolha o caso de teste que completa a cobertura.</span><button className="primary-button compact" disabled={!choice || busy} onClick={() => submit({ choice })}>{busy ? 'Verificando...' : 'Verificar pista'}</button></div>
+      <div className="challenge-actions"><span>Escolha o caso de teste que completa a cobertura.</span><button className="primary-button compact" disabled={!choice || busy} onClick={() => submit({ choice })}>{busy ? 'Verificando...' : 'Verificar'}</button></div>
     </>
   );
 }
@@ -347,27 +375,50 @@ function MissingChallenge({ challenge: c, missionId }) {
 export function FeedbackPage() {
   const { id, n } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const { user } = useAuth();
+  const [params] = useSearchParams();
+  const review = params.get('review') === '1';
+  const reviewQuery = review ? '?review=1' : '';
   const state = useApi(`student/missions/${id}/challenges/${n}/feedback`);
 
   useEffect(() => {
-    if (state.error) navigate(`/aluno/missao/${id}/desafio/${n}`, { replace: true });
-  }, [state.error, id, n, navigate]);
+    if (state.error?.status === 404) navigate(`/aluno/missao/${id}/desafio/${n}${reviewQuery}`, { replace: true });
+  }, [state.error, id, n, navigate, reviewQuery]);
 
   return (
     <Shell>
       <Async state={state}>{(d) => {
         const { feedback: f, correct } = d;
+        const submitted = user?.email && location.state?.actor === user.email && location.state?.missionId === String(id) && location.state?.order === String(d.order)
+          && JSON.stringify(location.state?.submittedFeedback) === JSON.stringify(f)
+          ? location.state.submittedAnswer : null;
+        const submittedLinks = submitted?.links;
+        const wrong = Array.isArray(f.wrongRequirements) ? f.wrongRequirements : null;
+        const preservedLinks = !correct && submittedLinks && wrong
+          ? Object.fromEntries(Object.entries(submittedLinks).filter(([rf]) => !wrong.includes(rf))) : {};
+        const nextReviewOrder = Number(d.order) + 1;
         const go = () => {
-          if (!correct) navigate(`/aluno/missao/${id}/desafio/${d.order}`);
-          else if (d.isLast || d.nextOrder == null) navigate(`/aluno/missao/${id}/concluida`);
+          if (!correct) navigate(`/aluno/missao/${id}/desafio/${d.order}${reviewQuery}`, {
+            replace: true,
+            state: { preservedLinks, actor: user?.email, missionId: String(id), order: String(d.order) },
+          });
+          else if (review) {
+            if (nextReviewOrder <= Number(d.total)) navigate(`/aluno/missao/${id}/desafio/${nextReviewOrder}?review=1`);
+            else navigate(`/aluno/missao/${id}`);
+          } else if (d.isLast || d.nextOrder == null) navigate(`/aluno/missao/${id}/concluida`);
           else navigate(`/aluno/missao/${id}/desafio/${d.nextOrder}`);
         };
-        const label = !correct ? 'Tentar novamente' : d.isLast || d.nextOrder == null ? 'Concluir missão' : 'Continuar investigação';
+        const label = !correct ? 'Tentar novamente'
+          : review ? (nextReviewOrder <= Number(d.total) ? 'Continuar revisão' : 'Concluir revisão')
+          : d.isLast || d.nextOrder == null ? 'Concluir missão' : 'Continuar investigação';
         return (
           <>
             <ChallengeHeader exercise={{ title: d.exercise.title, total: d.total }} order={d.order} title={f.title} instruction={f.subtitle} />
             <section className={`feedback-board ${correct ? 'feedback-success' : 'feedback-error'}`}>
               <div className="feedback-banner"><span>{correct ? '✓' : '↺'}</span><div><b>{correct ? 'Evidência confirmada' : 'Pista para revisar'}</b><small>{correct ? 'Seu raciocínio está consistente.' : 'Use o feedback para tentar novamente.'}</small></div></div>
+              {f.summary && <div className="ap2-feedback-summary" role="status"><strong>{f.summary}</strong><span>{correct ? 'Investigação resolvida!' : 'Confira as pistas abaixo antes de tentar novamente.'}</span></div>}
+              {submittedLinks && (correct || wrong) && <div className="ap2-feedback-links"><h3>Suas conexões</h3><div>{Object.entries(submittedLinks).map(([rf, ct]) => <span key={rf} className={wrong?.includes(rf) ? 'link-to-review' : 'link-accepted'}>{rf} ↔ {ct}{wrong?.includes(rf) ? ' · Revisar' : ' · Correta'}</span>)}</div></div>}
               <div className="feedback-sections">{f.sections.map((s, i) => <article key={s.title}><span>{String(i + 1).padStart(2, '0')}</span><div><h3>{s.title}</h3><p>{s.text}</p></div></article>)}</div>
               <div className="feedback-footer">
                 <div className="trace-tip"><span className="mini-mascot">⌕</span><b>Trace diz:</b><p>{correct ? 'Excelente! Continue seguindo as evidências.' : 'Errar faz parte da investigação: compare as pistas e tente de novo.'}</p></div>
@@ -405,7 +456,7 @@ export function MissionComplete() {
           <div className="reward-grid">
             <div><strong>+{r.xp} XP</strong><span>Experiência</span></div>
             <div><strong>{r.challengesSolved}/{r.challengesTotal}</strong><span>Desafios resolvidos</span></div>
-            <div><strong>{r.score}</strong><span>Pontuação</span></div>
+            <div><strong>{r.score}</strong><span>Pontuação da missão</span></div>
           </div>
           {r.latestAchievement && <div className="badge-earned"><span>{r.latestAchievement.icon}</span><div><b>{r.latestAchievement.title}</b><small>{r.achievements.length} conquista(s) desbloqueada(s) até agora</small></div></div>}
           <div className="complete-actions"><button className="secondary-button" onClick={() => navigate('/aluno/missoes')}>Voltar às missões</button><button className="primary-button" onClick={() => navigate('/aluno/progresso')}>Ver meu progresso →</button></div>
@@ -427,6 +478,7 @@ function SkillProgress({ label, value, attempts }) {
 }
 
 export function ProgressPage() {
+  const navigate = useNavigate();
   const state = useApi('student/progress');
   return (
     <Shell>
@@ -434,16 +486,17 @@ export function ProgressPage() {
         <>
           <section className="page-heading"><div><span className="eyebrow">SEU CAMINHO</span><h1>Progresso</h1><p>Veja como sua investigação evolui ao longo das missões.</p></div></section>
           <section className="progress-hero">
-            <div><span>Progresso geral</span><strong>{p.progress}%</strong><div className="progress huge"><i style={{ width: `${p.progress}%` }} /></div><small>{p.missionsDone ? 'Você está avançando muito bem.' : 'Conclua sua primeira missão para começar a trilha.'}</small></div>
+            <div><span>Progresso geral · missões concluídas</span><strong>{p.progress}%</strong><div className="progress huge"><i style={{ width: `${p.progress}%` }} /></div><small>{p.missionsDone ? 'Você está avançando muito bem.' : 'Conclua sua primeira missão para começar a trilha.'}</small></div>
             <div className="progress-compass">⌁<span>{p.missionsDone}/{p.missionsTotal}</span></div>
           </section>
           <section className="stats-grid">
-            <StatCard value={`${p.missionsDone} de ${p.missionsTotal}`} label="Missões concluídas" tone="pink" />
-            <StatCard value={`${p.xp} XP`} label="Experiência acumulada" tone="lavender" />
-            <StatCard value={p.attempts ? `${p.accuracy}%` : '-'} label="Taxa de acerto" tone="mint" hint={`${p.attempts} tentativa(s)`} />
-            <StatCard value={p.achievements} label="Conquistas" tone="yellow" />
+            <StatCard value={`${p.missionsDone} de ${p.missionsTotal}`} label="Missões concluídas" tone="pink" hint="Atividades finalizadas / total de missões publicadas" />
+            <StatCard value={`${p.xp} XP`} label="Experiência acumulada" tone="lavender" hint="XP recebido ao concluir missões" />
+            <StatCard value={p.attempts ? `${p.accuracy}%` : '-'} label="Taxa de acerto" tone="mint" hint={`${p.attempts} tentativa(s) avaliativas, até o primeiro acerto por desafio`} />
+            <StatCard value={p.achievements} label="Conquistas" tone="yellow" hint="Marcos atualmente desbloqueados" />
           </section>
-          <section className="panel progress-list"><h3>Domínio por habilidade</h3>{p.skills.map((s) => <SkillProgress key={s.label} {...s} />)}</section>
+          <section className="panel progress-list"><h3>Taxa de acerto por habilidade</h3><p className="muted">Percentual de respostas corretas até o primeiro acerto em cada desafio; tentativas de revisão não entram no cálculo.</p>{p.skills.map((s) => <SkillProgress key={s.label} {...s} />)}</section>
+          {p.skills.some((s) => s.attempts && s.value < 100) && <section className="panel ap2-review-hint"><h3>Sugestão de revisão</h3><p>Priorize {p.skills.filter((s) => s.attempts && s.value < 100).sort((a, b) => a.value - b.value)[0].label}. Reveja as justificativas e pratique novamente as missões concluídas.</p><button className="secondary-button" onClick={() => navigate('/aluno/missoes')}>Ver minhas missões</button></section>}
         </>
       )}</Async>
     </Shell>
